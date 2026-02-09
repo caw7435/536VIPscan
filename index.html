@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>536 店員結帳系統</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        :root { --staff-bg: #2d3436; --card-bg: #ffffff; --primary: #00b894; --accent: #0984e3; --danger: #d63031; }
+        body { font-family: -apple-system, sans-serif; background: var(--staff-bg); color: white; margin: 0; padding: 15px; }
+        .container { max-width: 600px; margin: auto; }
+        #reader { width: 100%; border-radius: 15px; background: #000; margin-bottom: 15px; border: 2px solid #636e72; }
+        
+        /* 會員資訊卡 */
+        .member-info { background: var(--card-bg); color: #2d3436; padding: 20px; border-radius: 15px; margin-bottom: 15px; display: none; }
+        .member-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f1f2f6; padding-bottom: 10px; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; text-align: center; }
+        .stat-box { background: #f8f9fa; padding: 10px; border-radius: 10px; }
+        .stat-label { font-size: 12px; color: #636e72; }
+        .stat-value { font-size: 20px; font-weight: bold; color: var(--staff-bg); }
+
+        /* 操作區 */
+        .action-box { background: rgba(255,255,255,0.1); padding: 20px; border-radius: 15px; display: none; }
+        input[type="number"] { width: 100%; padding: 15px; font-size: 24px; border-radius: 10px; border: none; margin-bottom: 15px; box-sizing: border-box; text-align: center; }
+        .btn-group { display: flex; gap: 10px; }
+        button { flex: 1; padding: 18px; font-size: 18px; font-weight: bold; border: none; border-radius: 12px; cursor: pointer; transition: 0.2s; }
+        .btn-acc { background: var(--primary); color: white; }
+        .btn-red { background: var(--danger); color: white; }
+        #status-log { margin-top: 15px; font-size: 14px; color: #fab1a0; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="text-align: center; color: #fab1a0;">🍓 536 終端結帳系統</h2>
+    
+    <div id="reader"></div>
+    <p id="status-log">請掃描 VIP 卡片...</p>
+
+    <div class="member-info" id="info-card">
+        <div class="member-header">
+            <h3 id="m-name" style="margin:0;">載入中...</h3>
+            <span id="m-badge" style="background:#ffeaa7; padding:4px 8px; border-radius:5px; font-size:12px; font-weight:bold; color:#e17055;">常客</span>
+        </div>
+        <div class="stat-grid">
+            <div class="stat-box">
+                <div class="stat-label">當前點數</div>
+                <div class="stat-value" id="m-points">0</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">到訪次數</div>
+                <div class="stat-value" id="m-visits">0</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="action-box" id="action-ui">
+        <input type="number" id="input-val" placeholder="輸入金額或點數" inputmode="numeric">
+        <div class="btn-group">
+            <button class="btn-acc" onclick="handleTransaction('ADD')">累積消費<br>(10:1集點)</button>
+            <button class="btn-red" onclick="handleTransaction('REDEEM')">點數兌換<br>(等價折抵)</button>
+        </div>
+        <button onclick="location.reload()" style="width:100%; background:none; color:#b2bec3; margin-top:15px; font-size:14px; text-decoration:underline;">取消並重新掃描</button>
+    </div>
+</div>
+
+<script>
+    const API_URL = "https://script.google.com/macros/s/AKfycby-62NFKaql6y-F1gIWqsRWZW1_E8pO-QvFMXwNizJyrQs2gyiYKkHa3Xb0dqSIfvic/exec"; // 記得填入網址
+    let currentCardId = "";
+
+    // 1. 初始化掃描器 (支援 Code 128 與 QR)
+    const scanner = new Html5QrcodeScanner("reader", { 
+        fps: 10, 
+        qrbox: { width: 280, height: 150 },
+        formatsToSupport: [ Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.QR_CODE ]
+    });
+
+    scanner.render(onScanSuccess);
+
+    async function onScanSuccess(decodedText) {
+        currentCardId = decodedText;
+        document.getElementById('status-log').innerText = "讀取成功：" + decodedText;
+        if (navigator.vibrate) navigator.vibrate(100);
+        
+        // 隱藏掃描器，顯示資訊
+        document.getElementById('reader').style.display = 'none';
+        document.getElementById('info-card').style.display = 'block';
+        document.getElementById('action-ui').style.display = 'block';
+        
+        fetchMemberData();
+    }
+
+    // 2. 獲取會員資料
+    async function fetchMemberData() {
+        try {
+            const res = await fetch(API_URL, {
+                method: 'POST',
+                body: JSON.stringify({ action: "QUERY", cardId: currentCardId })
+            });
+            const result = await res.json();
+            const d = result.data;
+
+            document.getElementById('m-name').innerText = d.name;
+            document.getElementById('m-points').innerText = d.points;
+            document.getElementById('m-visits').innerText = d.visits;
+            
+            // 標章邏輯：到訪 5 次以上顯示老鐵標章
+            document.getElementById('m-badge').style.display = d.visits >= 5 ? 'inline' : 'none';
+        } catch (e) {
+            alert("讀取會員失敗，請檢查網路。");
+        }
+    }
+
+    // 3. 處理交易 (累積或兌換)
+    async function handleTransaction(type) {
+        const val = document.getElementById('input-val').value;
+        if (!val || val <= 0) return alert("請輸入正確數值");
+
+        const actionText = type === "ADD" ? "累積消費" : "點數兌換";
+        if (!confirm(`確定執行 ${actionText} ${val} 嗎？`)) return;
+
+        try {
+            const res = await fetch(API_URL, {
+                method: 'POST',
+                body: JSON.stringify({ action: type, cardId: currentCardId, value: val })
+            });
+            const result = await res.json();
+            
+            alert(result.message);
+            location.reload(); // 完成後重整，準備下一筆
+        } catch (e) {
+            alert("交易失敗");
+        }
+    }
+</script>
+
+</body>
+</html>
